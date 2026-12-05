@@ -8,7 +8,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from logic import fits, min_cover, replan
+from logic import fits, migrate_state, min_cover, replan
 from sample import sample_envelopes, sample_slips
 
 
@@ -103,6 +103,10 @@ def _sample_state():
             "sealed": {}, "plan": {}, "report": None}
 
 
+def _fid(state, sid, idx):
+    return state["slips"][[s["id"] for s in state["slips"]].index(sid)]["folds"][idx]["id"]
+
+
 class ReplanTest(unittest.TestCase):
     def test_sample_min_styles(self):
         st = _sample_state()
@@ -110,26 +114,28 @@ class ReplanTest(unittest.TestCase):
         self.assertEqual(report["total_styles"], 2)
         self.assertEqual(set(report["used"]), {"e1", "e2"})
         self.assertEqual(report["no_fit"], ["s5"])
-        self.assertEqual(plan["s4"], {"env_id": "e1", "fold": 1})
-        self.assertEqual(plan["s2"], {"env_id": "e2", "fold": 1})
+        self.assertEqual(plan["s4"]["env_id"], "e1")
+        self.assertEqual(plan["s4"]["fold_id"], _fid(st, "s4", 1))
+        self.assertEqual(plan["s2"]["env_id"], "e2")
+        self.assertEqual(plan["s2"]["fold_id"], _fid(st, "s2", 1))
         self.assertEqual(report["mismatch"], [])
 
     def test_sealed_fixed_and_counted(self):
         st = _sample_state()
-        st["sealed"]["s2"] = {"env_id": "e3", "fold": 0, "ts": "t"}
+        st["sealed"]["s2"] = {"env_id": "e3", "fold_id": _fid(st, "s2", 0), "ts": "t"}
         plan, report = replan(st)
         # e3 由装封引入并计入总数；s2 固定不被改派
         self.assertEqual(report["total_styles"], 3)
         self.assertIn("e3", report["used"])
         a = report["assignments"]["s2"]
         self.assertTrue(a["sealed"])
-        self.assertEqual((a["env_id"], a["fold"]), ("e3", 0))
+        self.assertEqual((a["env_id"], a["fold_id"]), ("e3", _fid(st, "s2", 0)))
         self.assertIsNone(a["problem"])
         self.assertNotIn("s2", plan)
 
     def test_sealed_mismatch_after_correction(self):
         st = _sample_state()
-        st["sealed"]["s2"] = {"env_id": "e3", "fold": 0, "ts": "t"}
+        st["sealed"]["s2"] = {"env_id": "e3", "fold_id": _fid(st, "s2", 0), "ts": "t"}
         st["plan"], _ = replan(st)
         # 更正：缩小 e3 窗口，使 s2 折法1 不再满足约束
         st["envelopes"][2]["win"] = [70, 35, 70, 25]
@@ -142,7 +148,7 @@ class ReplanTest(unittest.TestCase):
 
     def test_sealed_kept_when_slip_deleted(self):
         st = _sample_state()
-        st["sealed"]["s2"] = {"env_id": "e3", "fold": 0, "ts": "t"}
+        st["sealed"]["s2"] = {"env_id": "e3", "fold_id": _fid(st, "s2", 0), "ts": "t"}
         st["plan"], _ = replan(st)
         st["slips"] = [s for s in st["slips"] if s["id"] != "s2"]
         plan, report = replan(st)
@@ -160,7 +166,7 @@ class ReplanTest(unittest.TestCase):
         self.assertNotIn("s4", plan)
         w = {x["slip_id"]: x["reason"] for x in report["withdrawn"]}
         self.assertEqual(w.get("s4"), "无合适信封，撤下旧安排")
-        self.assertEqual(w.get("s1"), "重排后调整")
+        self.assertEqual(w.get("s1"), "重排后调整：更换款式")
         self.assertEqual(report["total_styles"], 1)  # 只剩 e2 即可覆盖其余
         self.assertEqual(set(report["used"]), {"e2"})
 
@@ -171,6 +177,109 @@ class ReplanTest(unittest.TestCase):
         plan2, report = replan(st)
         self.assertEqual(plan1, plan2)
         self.assertEqual(report["withdrawn"], [])
+
+    # ---------- 折法身份：删除前面的折法只算改号 ----------
+
+    def test_delete_previous_fold_is_renumber_not_reassignment(self):
+        st = _sample_state()
+        st["plan"], _ = replan(st)
+        was = st["plan"]["s4"]  # e1 / 折法2（下标 1）
+        self.assertEqual(was["fold_id"], _fid(st, "s4", 1))
+        # 删除 s4 的折法1：原折法2 变成列表中的第 1 项，但 id 不变
+        s4 = next(s for s in st["slips"] if s["id"] == "s4")
+        s4["folds"].pop(0)
+        plan, report = replan(st)
+        self.assertEqual(plan["s4"]["env_id"], "e1")
+        self.assertEqual(plan["s4"]["fold_id"], was["fold_id"])
+        self.assertEqual(plan["s4"]["fold_no"], 1)       # 改号后的当前序号
+        self.assertEqual(plan["s4"]["fold_label"], "标准折")
+        self.assertEqual(report["withdrawn"], [])         # 改号不算调整
+
+    def test_delete_referenced_fold_is_reported_with_old_number(self):
+        st = _sample_state()
+        st["plan"], _ = replan(st)
+        was = st["plan"]["s4"]  # e1 / 折法2（下标 1）
+        s4 = next(s for s in st["slips"] if s["id"] == "s4")
+        s4["folds"] = [f for f in s4["folds"] if f["id"] != was["fold_id"]]
+        plan, report = replan(st)
+        self.assertEqual(report["no_fit"], ["s4", "s5"])
+        w = next(x for x in report["withdrawn"] if x["slip_id"] == "s4")
+        self.assertEqual(w["reason"], "无合适信封，撤下旧安排")
+        self.assertIsNone(w["new"])
+        # 原折法已删，但清单仍保留删除前的序号与名称
+        self.assertEqual(w["old"]["fold_no"], 2)
+        self.assertEqual(w["old"]["fold_label"], "标准折")
+        self.assertTrue(w["old"]["fold_removed"])
+        self.assertEqual(w["old"]["env_name"], "DL-左窗")
+
+    def test_fold_swap_reports_before_and_after(self):
+        env = {"id": "e1", "name": "单窗", "win": [20, 30, 90, 35]}
+        fold = {"label": "原折", "addr": [25, 35, 80, 25],
+                "internal": [25, 80, 80, 30], "sx": 2, "sy": 2}
+        st = {"envelopes": [env], "slips": [{"id": "sx", "name": "单据",
+                                             "folds": [dict(fold, id="a"),
+                                                       dict(fold, id="b",
+                                                            label="新折")]}],
+              "sealed": {}, "plan": {}, "report": None}
+        st["plan"], _ = replan(st)
+        self.assertEqual(st["plan"]["sx"]["fold_id"], "a")
+        # 删掉原折法，同一款式改用另一种折法
+        st["slips"][0]["folds"] = [f for f in st["slips"][0]["folds"]
+                                   if f["id"] != "a"]
+        plan, report = replan(st)
+        self.assertEqual(plan["sx"]["env_id"], "e1")
+        self.assertEqual(plan["sx"]["fold_id"], "b")
+        w = report["withdrawn"][0]
+        self.assertEqual(w["old"]["env_id"], "e1")
+        self.assertEqual(w["old"]["fold_no"], 1)
+        self.assertEqual(w["old"]["fold_label"], "原折")
+        self.assertTrue(w["old"]["fold_removed"])
+        self.assertEqual(w["new"]["env_id"], "e1")
+        self.assertEqual(w["new"]["fold_no"], 1)
+        self.assertEqual(w["new"]["fold_label"], "新折")
+        self.assertEqual(w["reason"], "重排后调整：更换折法")
+
+
+class MigrationTest(unittest.TestCase):
+    LEGACY = {
+        "envelopes": [
+            {"id": "e1", "name": "DL-左窗", "win": [20, 30, 90, 35]},
+            {"id": "e2", "name": "DL-宽窗", "win": [15, 25, 115, 45]},
+        ],
+        "slips": [
+            {"id": "s4", "name": "会议通知", "folds": [
+                {"label": "紧边折", "addr": [20, 28, 88, 34],
+                 "internal": [20, 70, 88, 40], "sx": 1, "sy": 1},
+                {"label": "标准折", "addr": [22, 31, 84, 31],
+                 "internal": [22, 66, 84, 36], "sx": 1, "sy": 1},
+            ]},
+        ],
+        "sealed": {"s4": {"env_id": "e1", "fold": 1, "ts": "t"}},
+        "plan": {},
+        "report": None,
+    }
+
+    def test_legacy_indexes_map_through_file_order(self):
+        import copy
+        st = copy.deepcopy(self.LEGACY)
+        migrate_state(st)
+        s4 = st["slips"][0]
+        ids = [f["id"] for f in s4["folds"]]
+        self.assertEqual(st["sealed"]["s4"]["fold_id"], ids[1])
+        self.assertEqual(st["sealed"]["s4"]["fold_no"], 2)
+        self.assertEqual(st["sealed"]["s4"]["fold_label"], "标准折")
+        self.assertEqual(st["schema"], 2)
+        self.assertEqual(st["migration"]["fold_index_to_id"], {"s4": ids})
+        # 升级后删掉折法1：装封记录仍指标准折，不顶替成紧边折
+        s4["folds"].pop(0)
+        st["plan"] = {}
+        plan, report = replan(st)
+        a = report["assignments"]["s4"]
+        self.assertTrue(a["sealed"])
+        self.assertEqual(a["fold_id"], ids[1])
+        self.assertEqual(a["fold_no"], 1)
+        self.assertEqual(a["fold_label"], "标准折")
+        self.assertIsNone(a["problem"])
 
 
 if __name__ == "__main__":

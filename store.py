@@ -5,13 +5,14 @@ import json
 import os
 import threading
 
-from logic import replan
+from logic import migrate_state, replan
 
 DEFAULT_STATE = {
+    "schema": 2,       # 数据版本；旧文件的折法下标在载入时升级为持久 id
     "envelopes": [],   # [{id, name, win:[x,y,w,h]}]
-    "slips": [],       # [{id, name, folds:[{label, addr, internal, sx, sy}]}]
-    "sealed": {},      # slip_id -> {env_id, fold, ts}
-    "plan": {},        # slip_id -> {env_id, fold}（仅未装封）
+    "slips": [],       # [{id, name, folds:[{id, label, addr, internal, sx, sy}]}]
+    "sealed": {},      # slip_id -> {env_id, fold_id, fold_no, fold_label, ts}
+    "plan": {},        # slip_id -> {env_id, env_name, fold_id, fold_no, fold_label, slip_name}
     "report": None,    # 最近一次排程报告
 }
 
@@ -31,6 +32,12 @@ class Store:
                 for k in DEFAULT_STATE:
                     if k in data:
                         self.state[k] = data[k]
+                # 旧文件没有 schema 字段：按旧版本处理，让 migrate_state
+                # 按文件中的折法顺序建立 下标 -> id 对应关系。
+                self.state["schema"] = data.get("schema", 1)
+                # 再补齐排程/装封/撤下记录中的快照，落盘后重启仍可查看。
+                if migrate_state(self.state):
+                    self.save()
 
     def save(self):
         with self.lock:

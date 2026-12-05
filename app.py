@@ -14,7 +14,7 @@ from datetime import datetime
 
 from flask import Flask, abort, flash, redirect, render_template, request, url_for
 
-from logic import fits
+from logic import fits, new_fold_id
 from sample import sample_envelopes, sample_slips
 from store import Store
 
@@ -100,8 +100,16 @@ def create_app(store):
 
     @app.route("/plan")
     def plan():
+        report = store.state.get("report")
+        if isinstance(report, dict):
+            report.setdefault("assignments", {})
+            report.setdefault("withdrawn", [])
+            report.setdefault("no_fit", [])
+            report.setdefault("mismatch", [])
+            report.setdefault("used", {})
+            report.setdefault("total_styles", 0)
         return render_template(
-            "plan.html", state=store.state, report=store.state.get("report"),
+            "plan.html", state=store.state, report=report,
             envs=env_map(), slips=slip_map(),
             max_env=MAX_ENVELOPES, max_slips=MAX_SLIPS, max_folds=MAX_FOLDS,
         )
@@ -252,6 +260,7 @@ def create_app(store):
                     raise ValueError(f"每份通知单最多 {MAX_FOLDS} 种折法")
                 if not fold["label"]:
                     fold["label"] = f"折法{len(s['folds']) + 1}"
+                fold["id"] = new_fold_id(st)
                 s["folds"].append(fold)
             store.update(op)
             flash("已添加折法", "ok")
@@ -270,6 +279,7 @@ def create_app(store):
                     raise ValueError("折法不存在")
                 if not fold["label"]:
                     fold["label"] = f"折法{idx + 1}"
+                fold["id"] = s["folds"][idx].get("id") or new_fold_id(st)
                 s["folds"][idx] = fold
             store.update(op)
             flash("已保存折法", "ok")
@@ -302,7 +312,10 @@ def create_app(store):
             a = assigns.get(s["id"])
             hint = None
             if a and a.get("env_id") in envs:
-                hint = {"env_id": a["env_id"], "fold": a["fold"]}
+                hint = {"env_id": a["env_id"],
+                        "env_name": envs[a["env_id"]]["name"],
+                        "fold_no": a.get("fold_no"),
+                        "fold_label": a.get("fold_label", "")}
             unsealed.append({"slip": s, "hint": hint})
         records = []
         for sid, rec in store.state["sealed"].items():
@@ -310,7 +323,8 @@ def create_app(store):
                 "slip_id": sid,
                 "slip_name": slips[sid]["name"] if sid in slips else "（通知单已删除）",
                 "env_name": envs[rec["env_id"]]["name"] if rec["env_id"] in envs else "（款式已删除）",
-                "fold": rec["fold"],
+                "fold_no": assigns.get(sid, {}).get("fold_no"),
+                "fold_label": rec.get("fold_label", ""),
                 "problem": assigns.get(sid, {}).get("problem"),
                 "ts": rec.get("ts", ""),
             })
@@ -322,8 +336,9 @@ def create_app(store):
         try:
             sid = request.form.get("slip_id", "")
             eid = request.form.get("env_id", "")
+            raw_fold = request.form.get("fold", "")
             try:
-                fold_no = int(request.form.get("fold", ""))
+                fold_no = int(raw_fold)
             except ValueError:
                 raise ValueError("折法序号不是有效数字")
             ts = datetime.now().isoformat(timespec="seconds")
@@ -338,7 +353,12 @@ def create_app(store):
                     raise ValueError("信封款式不存在")
                 if not (1 <= fold_no <= len(s["folds"])):
                     raise ValueError(f"折法序号需在 1~{len(s['folds'])} 之间")
-                st["sealed"][sid] = {"env_id": eid, "fold": fold_no - 1, "ts": ts}
+                fold = s["folds"][fold_no - 1]
+                st["sealed"][sid] = {
+                    "env_id": eid, "fold_id": fold.get("id"),
+                    "fold_no": fold_no, "fold_label": fold.get("label", ""),
+                    "ts": ts,
+                }
                 return s
             s = store.update(op)
             env = env_map()[eid]

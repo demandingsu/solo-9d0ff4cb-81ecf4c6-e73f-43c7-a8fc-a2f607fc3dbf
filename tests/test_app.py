@@ -146,6 +146,187 @@ class AppTest(unittest.TestCase):
             r = self.c.get(path)
             self.assertEqual(r.status_code, 200, path)
 
+    # ---------- 折法删除/改号 ----------
+
+    def _s4(self):
+        return next(s for s in self.store.state["slips"] if s["id"] == "s4")
+
+    def test_delete_earlier_fold_not_listed_as_adjustment(self):
+        self.c.post("/sample")
+        before = self.store.state["plan"]["s4"]
+        self.assertEqual(before["fold_no"], 2)
+        # 删除 s4 折法1（前面的折法）：原折法2 改号为 1，但安排不变
+        self.c.post("/slips/s4/folds/0/delete", follow_redirects=True)
+        rep = self.store.state["report"]
+        self.assertEqual(rep["withdrawn"], [])
+        now = self.store.state["plan"]["s4"]
+        self.assertEqual(now["fold_id"], before["fold_id"])
+        self.assertEqual(now["fold_no"], 1)
+        self.assertEqual(now["fold_label"], "标准折")
+        html = self.c.get("/plan").get_data(as_text=True)
+        self.assertNotIn("已撤下/调整的旧安排", html)
+
+    def test_delete_referenced_fold_keeps_old_number_in_list(self):
+        self.c.post("/sample")
+        before = self.store.state["plan"]["s4"]
+        self.assertEqual(before["fold_no"], 2)
+        # 删除 s4 折法2（当前安排用的折法），只留下无合适信封的折法1
+        self.c.post("/slips/s4/folds/1/delete", follow_redirects=True)
+        rep = self.store.state["report"]
+        w = next(x for x in rep["withdrawn"] if x["slip_id"] == "s4")
+        self.assertEqual(w["reason"], "无合适信封，撤下旧安排")
+        self.assertIsNone(w["new"])
+        self.assertEqual(w["old"]["fold_no"], 2)
+        self.assertEqual(w["old"]["fold_label"], "标准折")
+        self.assertTrue(w["old"]["fold_removed"])
+        html = self.c.get("/plan").get_data(as_text=True)
+        self.assertIn("更正前安排", html)
+        self.assertIn("折法2（标准折）", html)
+        self.assertIn("原折法已删除", html)
+        self.assertIn("撤下（无安排）", html)
+
+    def test_actual_fold_change_lists_before_and_after(self):
+        self.c.post("/sample")
+        # 给「会议通知」补一个同样适配 e1 的折法，固化原安排
+        self.c.post("/slips/s4/folds/1/delete", follow_redirects=True)
+        self.c.post("/slips/s4/folds", data={
+            "label": "备用折", "addr_x": 22, "addr_y": 31, "addr_w": 84,
+            "addr_h": 31, "internal_x": 22, "internal_y": 66,
+            "internal_w": 84, "internal_h": 36, "sx": 1, "sy": 1,
+        })
+        before = self.store.state["plan"]["s4"]
+        self.assertEqual(before["env_id"], "e1")
+        self.assertEqual(before["fold_label"], "备用折")
+        # 整体改写这条折法的位置参数，使 e1 不再适配、改由 e2 承接
+        self.c.post("/slips/s4/folds/1/update", data={
+            "label": "备用折", "addr_x": 30, "addr_y": 32, "addr_w": 84,
+            "addr_h": 30, "internal_x": 30, "internal_y": 75,
+            "internal_w": 84, "internal_h": 15, "sx": 2, "sy": 2,
+        }, follow_redirects=True)
+        rep = self.store.state["report"]
+        w = next(x for x in rep["withdrawn"] if x["slip_id"] == "s4")
+        self.assertEqual(w["old"]["env_id"], "e1")
+        self.assertEqual(w["old"]["env_name"], "DL-左窗")
+        self.assertEqual(w["old"]["fold_no"], before["fold_no"])
+        self.assertEqual(w["old"]["fold_label"], "备用折")
+        self.assertNotEqual(w["new"]["env_id"], w["old"]["env_id"])
+        self.assertEqual(w["new"]["env_name"], "DL-宽窗")
+        self.assertEqual(w["reason"], "重排后调整：更换款式")
+        html = self.c.get("/plan").get_data(as_text=True)
+        self.assertIn("更正前安排", html)
+        self.assertIn("更正后安排", html)
+        self.assertIn("更换款式", html)
+
+    def test_same_style_fold_swap_lists_before_and_after(self):
+        self.c.post("/sample")
+        before = self.store.state["plan"]["s1"]  # e1 / 折法1
+        self.assertEqual(before["fold_no"], 1)
+        # 先补一个同样适配 e1 的新折法，再删掉原折法：同款式 e1 下换折法
+        self.c.post("/slips/s1/folds", data={
+            "label": "新折法", "addr_x": 25, "addr_y": 35, "addr_w": 80,
+            "addr_h": 25, "internal_x": 25, "internal_y": 80,
+            "internal_w": 80, "internal_h": 30, "sx": 2, "sy": 2,
+        })
+        self.assertEqual(self.store.state["plan"]["s1"]["fold_no"], 1)
+        self.c.post("/slips/s1/folds/0/delete")
+        rep = self.store.state["report"]
+        w = next(x for x in rep["withdrawn"] if x["slip_id"] == "s1")
+        self.assertEqual(w["old"]["env_id"], "e1")
+        self.assertEqual(w["old"]["fold_no"], 1)
+        self.assertEqual(w["old"]["fold_label"], "三折·地址在上")
+        self.assertTrue(w["old"]["fold_removed"])
+        self.assertEqual(w["new"]["env_id"], "e1")
+        self.assertEqual(w["new"]["fold_label"], "新折法")
+        self.assertEqual(w["reason"], "重排后调整：更换折法")
+        html = self.c.get("/plan").get_data(as_text=True)
+        self.assertIn("更换折法", html)
+
+    def test_withdrawn_list_survives_restart(self):
+        self.c.post("/sample")
+        self.c.post("/slips/s4/folds/1/delete")
+        before = self.store.state["report"]["withdrawn"]
+        self.assertTrue(before)
+        app2 = create_app(Store(self.db))
+        html = app2.test_client().get("/plan").get_data(as_text=True)
+        self.assertIn("折法2（标准折）", html)
+        self.assertIn("撤下（无安排）", html)
+        self.assertEqual(self.store.state["report"]["withdrawn"], before)
+
+    # ---------- 旧数据升级 ----------
+
+    def test_legacy_state_migrates_on_load_and_restart(self):
+        import json
+        legacy = {
+            "envelopes": [
+                {"id": "e1", "name": "DL-左窗", "win": [20, 30, 90, 35]},
+            ],
+            "slips": [
+                {"id": "s4", "name": "会议通知", "folds": [
+                    {"label": "紧边折", "addr": [20, 28, 88, 34],
+                     "internal": [20, 70, 88, 40], "sx": 1, "sy": 1},
+                    {"label": "标准折", "addr": [22, 31, 84, 31],
+                     "internal": [22, 66, 84, 36], "sx": 1, "sy": 1},
+                ]},
+            ],
+            "sealed": {"s4": {"env_id": "e1", "fold": 1, "ts": "t"}},
+            "plan": {},
+            "report": None,
+        }
+        with open(self.db, "w", encoding="utf-8") as f:
+            json.dump(legacy, f, ensure_ascii=False)
+        store = Store(self.db)
+        ids = [f["id"] for f in store.state["slips"][0]["folds"]]
+        self.assertEqual(store.state["schema"], 2)
+        self.assertEqual(store.state["sealed"]["s4"]["fold_id"], ids[1])
+        self.assertEqual(store.state["migration"]["fold_index_to_id"]["s4"], ids)
+        app = create_app(store)
+        html = app.test_client().get("/plan").get_data(as_text=True)
+        self.assertIn("标准折", html)
+        # 重启后仍是同一对应关系，装封记录依旧指向折法2的内容
+        store2 = Store(self.db)
+        self.assertEqual(store2.state["sealed"]["s4"]["fold_id"], ids[1])
+
+    def test_legacy_report_resumes_after_restart(self):
+        import json
+        # 旧版删除 e1 后落盘的报告：带 fold 下标、没有更正后安排快照
+        legacy = {
+            "envelopes": [{"id": "e2", "name": "DL-宽窗", "win": [15, 25, 115, 45]}],
+            "slips": [{"id": "s4", "name": "会议通知", "folds": [
+                {"label": "紧边折", "addr": [20, 28, 88, 34],
+                 "internal": [20, 70, 88, 40], "sx": 1, "sy": 1},
+                {"label": "标准折", "addr": [22, 31, 84, 31],
+                 "internal": [22, 66, 84, 36], "sx": 1, "sy": 1},
+            ]}],
+            "sealed": {},
+            "plan": {},
+            "report": {
+                "ts": "t", "assignments": {},
+                "no_fit": ["s4"], "mismatch": [],
+                "withdrawn": [{
+                    "slip_id": "s4",
+                    "old": {"env_id": "e1", "fold": 1},
+                    "reason": "无合适信封，撤下旧安排",
+                }],
+                "used": {}, "total_styles": 0,
+            },
+        }
+        with open(self.db, "w", encoding="utf-8") as f:
+            json.dump(legacy, f, ensure_ascii=False)
+        store = Store(self.db)
+        w = store.state["report"]["withdrawn"][0]
+        self.assertEqual(w["slip_name"], "会议通知")
+        self.assertEqual(w["old"]["fold_no"], 2)
+        self.assertEqual(w["old"]["fold_label"], "标准折")
+        self.assertEqual(w["old"]["env_name"], "")
+        self.assertTrue(w["old"]["env_removed"])
+        self.assertIsNone(w["new"])
+        self.assertIn("migration", store.state)
+        # 重启后（新 Store）清单仍在
+        app2 = create_app(Store(self.db))
+        html = app2.test_client().get("/plan").get_data(as_text=True)
+        self.assertIn("撤下", html)
+        self.assertIn("折法2（标准折）", html)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -10,7 +10,7 @@
     通知单
     <select name="slip_id">
       {% for u in unsealed %}
-      <option value="{{ u.slip.id }}">{{ u.slip.name }}{% if u.hint %}（当前安排：{{ envelopes|selectattr('id','equalto',u.hint.env_id)|map(attribute='name')|first }} / 折法{{ u.hint.fold + 1 }}）{% elif u.slip.folds %}（暂无合适信封）{% else %}（未录入折法）{% endif %}</option>
+      <option value="{{ u.slip.id }}">{{ u.slip.name }}{% if u.hint %}（当前安排：{{ u.hint.env_name }} / 折法{{ u.hint.fold_no }}{% if u.hint.fold_label %}（{{ u.hint.fold_label }}）{% endif %}）{% elif u.slip.folds %}（暂无合适信封）{% else %}（未录入折法）{% endif %}</option>
       {% endfor %}
     </select>
     款式
@@ -36,7 +36,7 @@
     <tr>
       <td>{{ r.slip_name }}</td>
       <td>{{ r.env_name }}</td>
-      <td>{% if r.fold is not none %}折法{{ r.fold + 1 }}{% else %}—{% endif %}</td>
+      <td>{% if r.fold_no is not none %}折法{{ r.fold_no }}{% if r.fold_label %}（{{ r.fold_label }}）{% endif %}{% else %}—{% endif %}</td>
       <td class="muted">{{ r.ts }}</td>
       <td>{% if r.problem %}<span class="bad">失配：{{ r.problem }}</span>{% else %}<span class="good">✓ 满足约束</span>{% endif %}</td>
       <td>

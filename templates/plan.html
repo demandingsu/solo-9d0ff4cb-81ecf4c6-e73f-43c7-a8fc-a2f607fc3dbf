@@ -11,7 +11,8 @@
   <form method="post" action="{{ url_for('do_replan') }}" class="inline"><button class="primary">重新排程</button></form>
   <form method="post" action="{{ url_for('load_sample') }}" class="inline"><button>载入样例</button></form>
   <form method="post" action="{{ url_for('clear') }}" class="inline" onsubmit="return confirm('确定清空全部信封、通知单与装封记录？')"><button>清空数据</button></form>
-  <span class="muted">上次排程：{{ report.ts if report else '—' }}　·　任何录入/更正都会自动重排</span>
+  <span class="muted">上次排程：{{ report.ts if report else '—' }}　·　任何录入/更正都会自动重排
+    {% if state.migration %}·　本文件由旧版数据升级（原折法序号对应关系已记录）{% endif %}</span>
 </div>
 
 {% if report %}
@@ -40,12 +41,26 @@
 {% if report.withdrawn %}
 <div class="card">
   <h3 class="warn">已撤下/调整的旧安排（{{ report.withdrawn|length }}）</h3>
+  <p class="muted">只有实际换了款式或折法才列出；删掉前面的折法导致序号变化不算调整。
+    原折法即使已删除，也保留更正前的序号与名称；排不出安排时标为“撤下”。</p>
   <table>
-    <tr><th>通知单</th><th>原安排</th><th>原因</th></tr>
+    <tr><th>通知单</th><th>更正前安排</th><th>更正后安排</th><th>原因</th></tr>
     {% for w in report.withdrawn %}
     <tr>
-      <td>{{ slips[w.slip_id].name if w.slip_id in slips else w.slip_id }}</td>
-      <td>{{ envs[w.old.env_id].name if w.old.env_id in envs else '（款式已删除）' }} / 折法{{ w.old.fold + 1 }}</td>
+      <td>{{ slips[w.slip_id].name if w.slip_id in slips else w.slip_name }}</td>
+      <td>
+        {{ w.old.env_name or '（款式已删除）' }}
+        {% if w.old.env_removed and w.old.env_name %}<span class="bad">（款式已删除，名称沿用更正前登记）</span>{% endif %}
+        {% if w.old.fold_no is not none %}/ 折法{{ w.old.fold_no }}{% if w.old.fold_label %}（{{ w.old.fold_label }}）{% endif %}
+          {% if w.old.fold_removed %}<span class="bad">（原折法已删除，以上为更正前序号/名称）</span>{% endif %}
+          <span class="muted" style="font-size:11px">编号 {{ w.old.fold_id or '—' }}</span>
+        {% else %}/ <span class="bad">原折法已删除</span>{% endif %}
+      </td>
+      <td>
+        {% if w.new %}
+          {{ w.new.env_name or '（款式已删除）' }} / 折法{{ w.new.fold_no }}{% if w.new.fold_label %}（{{ w.new.fold_label }}）{% endif %}
+        {% else %}<span class="bad">撤下（无安排）</span>{% endif %}
+      </td>
       <td>{{ w.reason }}</td>
     </tr>
     {% endfor %}
@@ -82,14 +97,16 @@
       {% if a %}
       <td>{{ envs[a.env_id].name if a.env_id in envs else '（款式已删除）' }}</td>
       <td>
-        {% if a.fold is not none %}折法{{ a.fold + 1 }}
-          {% if a.env_id in envs and a.fold < s.folds|length and s.folds[a.fold].label %}（{{ s.folds[a.fold].label }}）{% endif %}
-        {% else %}—{% endif %}
+        {% if a.fold_no is not none %}折法{{ a.fold_no }}{% if a.fold_label %}（{{ a.fold_label }}）{% endif %}
+          {% if a.fold_removed %}<span class="bad">（原折法已删除，序号为登记时序号）</span>{% endif %}
+        {% else %}<span class="bad">原折法已删除</span>{% endif %}
       </td>
       <td>{% if a.sealed %}<span class="good">已装封 · 固定</span>{% else %}待装封{% endif %}</td>
       <td>{% if a.problem %}<span class="bad">失配：{{ a.problem }}</span>{% else %}<span class="good">✓ 地址全露 / 内部遮住</span>{% endif %}</td>
       {% else %}
-      <td colspan="3" class="bad">没有合适信封</td>
+      <td>—</td>
+      <td>—</td>
+      <td class="bad">没有合适信封</td>
       <td>—</td>
       {% endif %}
     </tr>

@@ -22,7 +22,7 @@
     </tr>
     {% for f in s.folds %}
     <tr>
-      <td>{{ loop.index }}</td>
+      <td>{{ loop.index }}<div class="muted" style="font-size:11px">id {{ f.id }}</div></td>
       <td><input form="fu-{{ sid }}-{{ loop.index0 }}" name="label" value="{{ f.label }}" style="width:90px"></td>
       <td><input form="fu-{{ sid }}-{{ loop.index0 }}" type="number" step="any" name="addr_x" value="{{ f.addr[0]|num }}" required></td>
       <td><input form="fu-{{ sid }}-{{ loop.index0 }}" type="number" step="any" name="addr_y" value="{{ f.addr[1]|num }}" required></td>
@@ -43,7 +43,7 @@
               action="{{ url_for('fold_update', sid=sid, idx=loop.index0) }}" class="inline"></form>
         <button form="fu-{{ sid }}-{{ loop.index0 }}">保存</button>
         <form method="post" action="{{ url_for('fold_delete', sid=sid, idx=loop.index0) }}" class="inline"
-              onsubmit="return confirm('删除折法{{ loop.index }}？引用它的装封记录会标记失配。')"><button>删除</button></form>
+              onsubmit="return confirm('删除折法{{ loop.index }}{% if f.label %}「{{ f.label }}」{% endif %}？引用它的装封记录会标记失配。')"><button>删除</button></form>
       </td>
     </tr>
     {% endfor %}
