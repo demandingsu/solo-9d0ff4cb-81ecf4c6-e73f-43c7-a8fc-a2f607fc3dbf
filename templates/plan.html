@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="stats">
+  <div class="stat"><div class="v">{{ report.total_styles if report else 0 }}</div><div class="l">本批最少信封款数</div></div>
+  <div class="stat"><div class="v">{{ state.envelopes|length }}<span class="muted" style="font-size:15px"> / {{ max_env }}</span></div><div class="l">已录入信封款式</div></div>
+  <div class="stat"><div class="v">{{ state.slips|length }}<span class="muted" style="font-size:15px"> / {{ max_slips }}</span></div><div class="l">已录入通知单</div></div>
+  <div class="stat"><div class="v">{{ state.sealed|length }}</div><div class="l">已装封（固定）</div></div>
+</div>
+
+<div class="toolbar">
+  <form method="post" action="{{ url_for('do_replan') }}" class="inline"><button class="primary">重新排程</button></form>
+  <form method="post" action="{{ url_for('load_sample') }}" class="inline"><button>载入样例</button></form>
+  <form method="post" action="{{ url_for('clear') }}" class="inline" onsubmit="return confirm('确定清空全部信封、通知单与装封记录？')"><button>清空数据</button></form>
+  <span class="muted">上次排程：{{ report.ts if report else '—' }}　·　任何录入/更正都会自动重排</span>
+</div>
+
+{% if report %}
+{% if report.mismatch %}
+<div class="card">
+  <h3 class="bad">⚠ 原装封已失配（{{ report.mismatch|length }}）</h3>
+  <p class="muted">以下通知单的装封记录在更正后失效。装封记录保留、款式仍计入总数，请人工处理。</p>
+  <ul>
+    {% for m in report.mismatch %}
+    <li><b>{{ slips[m.slip_id].name if m.slip_id in slips else m.slip_id }}</b>：{{ m.reason }}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+{% if report.no_fit %}
+<div class="card">
+  <h3 class="bad">⚠ 没有合适信封（{{ report.no_fit|length }}）</h3>
+  <p class="muted">以下通知单在当前所有款式、所有折法下都无法满足滑移约束，未纳入安排。</p>
+  <ul>
+    {% for sid in report.no_fit %}<li><b>{{ slips[sid].name }}</b></li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+{% if report.withdrawn %}
+<div class="card">
+  <h3 class="warn">已撤下/调整的旧安排（{{ report.withdrawn|length }}）</h3>
+  <table>
+    <tr><th>通知单</th><th>原安排</th><th>原因</th></tr>
+    {% for w in report.withdrawn %}
+    <tr>
+      <td>{{ slips[w.slip_id].name if w.slip_id in slips else w.slip_id }}</td>
+      <td>{{ envs[w.old.env_id].name if w.old.env_id in envs else '（款式已删除）' }} / 折法{{ w.old.fold + 1 }}</td>
+      <td>{{ w.reason }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+
+<div class="card">
+  <h3>本批使用的款式（{{ report.total_styles }} 款）</h3>
+  {% if report.used %}
+  <table>
+    <tr><th>款式</th><th>窗口 (x, y, 宽, 高)</th><th>其中已装封</th><th>承接信件数</th></tr>
+    {% for eid, u in report.used.items() %}
+    <tr>
+      <td>{{ envs[eid].name }}</td>
+      <td>({{ envs[eid].win|map('num')|join(', ') }})</td>
+      <td>{{ u.sealed }}</td>
+      <td>{{ u.count }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">暂无</p>{% endif %}
+</div>
+
+<div class="card">
+  <h3>逐件安排</h3>
+  <p class="muted">校验含义：在登记的横/纵最大滑移量内，地址栏始终完整落在窗内、内部栏始终不与窗口相交。</p>
+  <table>
+    <tr><th>通知单</th><th>信封款式</th><th>折法</th><th>状态</th><th>校验</th></tr>
+    {% for s in state.slips %}
+    {% set a = report.assignments.get(s.id) %}
+    <tr>
+      <td>{{ s.name }}</td>
+      {% if a %}
+      <td>{{ envs[a.env_id].name if a.env_id in envs else '（款式已删除）' }}</td>
+      <td>
+        {% if a.fold is not none %}折法{{ a.fold + 1 }}
+          {% if a.env_id in envs and a.fold < s.folds|length and s.folds[a.fold].label %}（{{ s.folds[a.fold].label }}）{% endif %}
+        {% else %}—{% endif %}
+      </td>
+      <td>{% if a.sealed %}<span class="good">已装封 · 固定</span>{% else %}待装封{% endif %}</td>
+      <td>{% if a.problem %}<span class="bad">失配：{{ a.problem }}</span>{% else %}<span class="good">✓ 地址全露 / 内部遮住</span>{% endif %}</td>
+      {% else %}
+      <td colspan="3" class="bad">没有合适信封</td>
+      <td>—</td>
+      {% endif %}
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+{% endblock %}

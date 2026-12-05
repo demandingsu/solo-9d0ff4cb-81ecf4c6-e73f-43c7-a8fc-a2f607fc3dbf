@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>通知单：{{ s.name }}</h2>
+  <form method="post" action="{{ url_for('slip_update', sid=sid) }}" class="inline">
+    名称 <input name="name" value="{{ s.name }}" required> <button>保存名称</button>
+  </form>
+  <a href="{{ url_for('slips') }}" style="margin-left:14px">← 返回列表</a>
+  <p class="muted">坐标系：信封面左上角为原点，x 向右、y 向下，单位 mm。地址栏/内部栏均以 (x, y, 宽, 高) 表示；
+    滑移量为信纸在信封内横/纵方向的最大偏移（±）。每份最多 {{ max_folds }} 种折法。</p>
+</div>
+
+<div class="card">
+  <h3>折法（{{ s.folds|length }} / {{ max_folds }}）</h3>
+  {% if s.folds %}
+  <table>
+    <tr>
+      <th>#</th><th>名称</th>
+      <th>地址栏 x</th><th>y</th><th>宽</th><th>高</th>
+      <th>内部栏 x</th><th>y</th><th>宽</th><th>高</th>
+      <th>横滑移</th><th>纵滑移</th><th>适配款式</th><th>操作</th>
+    </tr>
+    {% for f in s.folds %}
+    <tr>
+      <td>{{ loop.index }}</td>
+      <td><input form="fu-{{ sid }}-{{ loop.index0 }}" name="label" value="{{ f.label }}" style="width:90px"></td>
+      <td><input form="fu-{{ sid }}-{{ loop.index0 }}" type="number" step="any" name="addr_x" value="{{ f.addr[0]|num }}" required></td>
+      <td><input form="fu-{{ sid }}-{{ loop.index0 }}" type="number" step="any" name="addr_y" value="{{ f.addr[1]|num }}" required></td>
+      <td><input form="fu-{{ sid }}-{{ loop.index0 }}" type="number" step="any" name="addr_w" value="{{ f.addr[2]|num }}" required></td>
+      <td><input form="fu-{{ sid }}-{{ loop.index0 }}" type="number" step="any" name="addr_h" value="{{ f.addr[3]|num }}" required></td>
+      <td><input form="fu-{{ sid }}-{{ loop.index0 }}" type="number" step="any" name="internal_x" value="{{ f.internal[0]|num }}" required></td>
+      <td><input form="fu-{{ sid }}-{{ loop.index0 }}" type="number" step="any" name="internal_y" value="{{ f.internal[1]|num }}" required></td>
+      <td><input form="fu-{{ sid }}-{{ loop.index0 }}" type="number" step="any" name="internal_w" value="{{ f.internal[2]|num }}" required></td>
+      <td><input form="fu-{{ sid }}-{{ loop.index0 }}" type="number" step="any" name="internal_h" value="{{ f.internal[3]|num }}" required></td>
+      <td><input form="fu-{{ sid }}-{{ loop.index0 }}" type="number" step="any" name="sx" value="{{ f.sx|num }}" required></td>
+      <td><input form="fu-{{ sid }}-{{ loop.index0 }}" type="number" step="any" name="sy" value="{{ f.sy|num }}" required></td>
+      <td>
+        {% if fit[loop.index0] %}<span class="good">{{ fit[loop.index0]|join('、') }}</span>
+        {% else %}<span class="bad">无合适信封</span>{% endif %}
+      </td>
+      <td style="white-space:nowrap">
+        <form id="fu-{{ sid }}-{{ loop.index0 }}" method="post"
+              action="{{ url_for('fold_update', sid=sid, idx=loop.index0) }}" class="inline"></form>
+        <button form="fu-{{ sid }}-{{ loop.index0 }}">保存</button>
+        <form method="post" action="{{ url_for('fold_delete', sid=sid, idx=loop.index0) }}" class="inline"
+              onsubmit="return confirm('删除折法{{ loop.index }}？引用它的装封记录会标记失配。')"><button>删除</button></form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="warn">尚未录入折法。</p>
+  {% endif %}
+
+  {% if s.folds|length < max_folds %}
+  <h3>新增折法</h3>
+  <form method="post" action="{{ url_for('fold_add', sid=sid) }}">
+    <table>
+      <tr><th>名称</th><th>地址栏 x</th><th>y</th><th>宽</th><th>高</th>
+          <th>内部栏 x</th><th>y</th><th>宽</th><th>高</th><th>横滑移</th><th>纵滑移</th><th></th></tr>
+      <tr>
+        <td><input name="label" placeholder="折法{{ s.folds|length + 1 }}" style="width:90px"></td>
+        <td><input type="number" step="any" name="addr_x" required></td>
+        <td><input type="number" step="any" name="addr_y" required></td>
+        <td><input type="number" step="any" name="addr_w" required></td>
+        <td><input type="number" step="any" name="addr_h" required></td>
+        <td><input type="number" step="any" name="internal_x" required></td>
+        <td><input type="number" step="any" name="internal_y" required></td>
+        <td><input type="number" step="any" name="internal_w" required></td>
+        <td><input type="number" step="any" name="internal_h" required></td>
+        <td><input type="number" step="any" name="sx" required></td>
+        <td><input type="number" step="any" name="sy" required></td>
+        <td><button class="primary">添加</button></td>
+      </tr>
+    </table>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

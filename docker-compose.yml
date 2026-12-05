@@ -1,0 +1,13 @@
+services:
+  web:
+    build: .
+    ports:
+      - "5000:5000"
+    environment:
+      - SECRET_KEY=change-me-in-production
+    volumes:
+      - printshop-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  printshop-data:

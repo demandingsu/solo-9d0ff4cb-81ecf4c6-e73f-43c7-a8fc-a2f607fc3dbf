@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>文印室 · 开窗信封排程</title>
+<style>
+  body{font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;margin:0;background:#f4f6f8;color:#222}
+  header{background:#2c3e50;color:#fff;padding:10px 22px;display:flex;gap:20px;align-items:baseline;flex-wrap:wrap}
+  header .brand{font-weight:700;font-size:17px}
+  header a{color:#c9d6e2;text-decoration:none;font-size:14px}
+  header a:hover{color:#fff}
+  main{padding:18px 22px;max-width:1180px;margin:0 auto}
+  table{border-collapse:collapse;width:100%;background:#fff;margin:10px 0}
+  th,td{border:1px solid #ddd;padding:6px 8px;font-size:14px;text-align:left;vertical-align:middle}
+  th{background:#edf1f5;white-space:nowrap}
+  input,select{padding:4px 6px;font-size:14px;box-sizing:border-box}
+  input[type=number]{width:64px}
+  input[name=name]{width:150px}
+  button{padding:5px 12px;font-size:14px;cursor:pointer;border:1px solid #7f8c9b;background:#fff;border-radius:4px}
+  button:hover{background:#eef2f6}
+  button.primary{background:#2c6fbb;border-color:#2c6fbb;color:#fff}
+  .flash{padding:9px 14px;margin:10px 0;border-radius:5px;font-size:14px}
+  .flash.ok{background:#e5f6e5;border:1px solid #8fc98f}
+  .flash.err{background:#fdeaea;border:1px solid #e5a0a0}
+  .card{background:#fff;border:1px solid #dde3e9;border-radius:8px;padding:14px 18px;margin:14px 0}
+  .card h2,.card h3{margin:2px 0 10px}
+  .bad{color:#b00020;font-weight:600}
+  .warn{color:#9a5b00;font-weight:600}
+  .good{color:#0a7a0a;font-weight:600}
+  .muted{color:#6b7683;font-size:13px}
+  form.inline{display:inline}
+  .stats{display:flex;gap:14px;flex-wrap:wrap}
+  .stat{background:#fff;border:1px solid #dde3e9;border-radius:8px;padding:12px 20px;min-width:130px}
+  .stat .v{font-size:30px;font-weight:700;line-height:1.2}
+  .stat .l{color:#6b7683;font-size:13px}
+  .toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">文印室 · 开窗信封排程</span>
+  <a href="{{ url_for('plan') }}">排程</a>
+  <a href="{{ url_for('envelopes') }}">信封款式</a>
+  <a href="{{ url_for('slips') }}">通知单</a>
+  <a href="{{ url_for('sealed') }}">装封登记</a>
+</header>
+<main>
+{% with msgs = get_flashed_messages(with_categories=true) %}
+  {% for cat, m in msgs %}<div class="flash {{ cat }}">{{ m }}</div>{% endfor %}
+{% endwith %}
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>通知单（{{ state.slips|length }} / {{ max_slips }}）</h2>
+  <p class="muted">每份通知单最多 {{ max_folds }} 种折法；折法在详情页录入（地址栏、内部栏矩形与横/纵最大滑移量）。</p>
+  <table>
+    <tr><th>名称</th><th>折法数</th><th>折法摘要</th><th>操作</th></tr>
+    {% for s in state.slips %}
+    <tr>
+      <td><a href="{{ url_for('slip_detail', sid=s.id) }}">{{ s.name }}</a></td>
+      <td>{{ s.folds|length }} / {{ max_folds }}</td>
+      <td class="muted">
+        {% for f in s.folds %}折法{{ loop.index }} {{ f.label }}；{% endfor %}
+        {% if not s.folds %}<span class="warn">尚未录入折法</span>{% endif %}
+      </td>
+      <td>
+        <a href="{{ url_for('slip_detail', sid=s.id) }}"><button type="button">折法详情</button></a>
+        <form method="post" action="{{ url_for('slip_delete', sid=s.id) }}" class="inline"
+              onsubmit="return confirm('删除通知单「{{ s.name }}」？其装封记录会保留。')"><button>删除</button></form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+
+  {% if state.slips|length < max_slips %}
+  <h3>新增通知单</h3>
+  <form method="post" action="{{ url_for('slip_add') }}">
+    名称 <input name="name" required> <button class="primary">添加</button>
+  </form>
+  {% else %}
+  <p class="warn">已达 {{ max_slips }} 份上限，无法再新增。</p>
+  {% endif %}
+</div>
+{% endblock %}

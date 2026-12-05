@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>装封登记</h2>
+  <p class="muted">师傅登记实际已装封的款式与折法。登记后该信件在重排时固定，所用款式计入整批款数；
+    若登记的组合不满足滑移约束，会在排程页标记失配。</p>
+
+  {% if unsealed and envelopes %}
+  <form method="post" action="{{ url_for('sealed_add') }}">
+    通知单
+    <select name="slip_id">
+      {% for u in unsealed %}
+      <option value="{{ u.slip.id }}">{{ u.slip.name }}{% if u.hint %}（当前安排：{{ envelopes|selectattr('id','equalto',u.hint.env_id)|map(attribute='name')|first }} / 折法{{ u.hint.fold + 1 }}）{% elif u.slip.folds %}（暂无合适信封）{% else %}（未录入折法）{% endif %}</option>
+      {% endfor %}
+    </select>
+    款式
+    <select name="env_id">
+      {% for e in envelopes %}<option value="{{ e.id }}">{{ e.name }}</option>{% endfor %}
+    </select>
+    折法序号 <input type="number" name="fold" min="1" max="3" value="1" required>
+    <button class="primary">登记装封</button>
+  </form>
+  {% elif not envelopes %}
+  <p class="warn">请先录入信封款式。</p>
+  {% else %}
+  <p class="muted">所有通知单均已装封。</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h3>装封记录（{{ records|length }}）</h3>
+  {% if records %}
+  <table>
+    <tr><th>通知单</th><th>款式</th><th>折法</th><th>登记时间</th><th>校验</th><th>操作</th></tr>
+    {% for r in records %}
+    <tr>
+      <td>{{ r.slip_name }}</td>
+      <td>{{ r.env_name }}</td>
+      <td>{% if r.fold is not none %}折法{{ r.fold + 1 }}{% else %}—{% endif %}</td>
+      <td class="muted">{{ r.ts }}</td>
+      <td>{% if r.problem %}<span class="bad">失配：{{ r.problem }}</span>{% else %}<span class="good">✓ 满足约束</span>{% endif %}</td>
+      <td>
+        <form method="post" action="{{ url_for('sealed_delete', sid=r.slip_id) }}" class="inline"
+              onsubmit="return confirm('撤销该装封记录？通知单将回到待排程。')"><button>撤销</button></form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">暂无装封记录。</p>
+  {% endif %}
+</div>
+{% endblock %}

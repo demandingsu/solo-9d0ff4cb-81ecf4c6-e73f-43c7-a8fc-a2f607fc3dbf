@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>信封款式（{{ state.envelopes|length }} / {{ max_env }}）</h2>
+  <p class="muted">坐标系：信封面左上角为原点，x 向右、y 向下，单位 mm。窗口以 (x, y, 宽, 高) 表示。最多 {{ max_env }} 款。</p>
+  <table>
+    <tr><th>名称</th><th>窗 x</th><th>窗 y</th><th>宽</th><th>高</th><th>操作</th></tr>
+    {% for e in state.envelopes %}
+    <tr>
+      <td><input form="eu-{{ e.id }}" name="name" value="{{ e.name }}" required></td>
+      <td><input form="eu-{{ e.id }}" type="number" step="any" name="win_x" value="{{ e.win[0]|num }}" required></td>
+      <td><input form="eu-{{ e.id }}" type="number" step="any" name="win_y" value="{{ e.win[1]|num }}" required></td>
+      <td><input form="eu-{{ e.id }}" type="number" step="any" name="win_w" value="{{ e.win[2]|num }}" required></td>
+      <td><input form="eu-{{ e.id }}" type="number" step="any" name="win_h" value="{{ e.win[3]|num }}" required></td>
+      <td>
+        <form id="eu-{{ e.id }}" method="post" action="{{ url_for('envelope_update', eid=e.id) }}" class="inline"></form>
+        <button form="eu-{{ e.id }}">保存</button>
+        <form method="post" action="{{ url_for('envelope_delete', eid=e.id) }}" class="inline"
+              onsubmit="return confirm('删除款式「{{ e.name }}」？相关装封记录会保留并标记失配。')"><button>删除</button></form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+
+  {% if state.envelopes|length < max_env %}
+  <h3>新增款式</h3>
+  <form method="post" action="{{ url_for('envelope_add') }}">
+    名称 <input name="name" required>
+    窗 x <input type="number" step="any" name="win_x" required>
+    y <input type="number" step="any" name="win_y" required>
+    宽 <input type="number" step="any" name="win_w" required>
+    高 <input type="number" step="any" name="win_h" required>
+    <button class="primary">添加</button>
+  </form>
+  {% else %}
+  <p class="warn">已达 {{ max_env }} 款上限，无法再新增。</p>
+  {% endif %}
+</div>
+{% endblock %}
